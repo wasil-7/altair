@@ -372,6 +372,7 @@ class Parameter(_expr_core.OperatorMixin):
     """A Parameter object."""
 
     _schema: t.ClassVar[_TypeMap[Literal["object"]]] = {"type": "object"}
+    param: VariableParameter | TopLevelSelectionParameter | SelectionParameter
 
     def _compute_hash(self) -> str:
         """
@@ -425,7 +426,13 @@ class Parameter(_expr_core.OperatorMixin):
     ) -> None:
         # Set attributes first
         self.empty = empty
-        self.param = param
+        if utils.is_undefined(param):
+            if param_type == "selection":
+                msg = "'param' must be provided when 'param_type' is 'selection'."
+                raise ValueError(msg)
+            self.param = core.VariableParameter(name=name or "")
+        else:
+            self.param = param
         self.param_type = param_type
 
         # Generate name after attributes are set
@@ -438,12 +445,11 @@ class Parameter(_expr_core.OperatorMixin):
         self.name = name
 
         # Update the underlying param object's name to match
-        if self.param is not None and not utils.is_undefined(self.param):
-            self.param.name = self.name
-            if param_type == "selection":
-                self.param._metadata.setdefault(
-                    "selection_origins", frozenset({uuid.uuid4()})
-                )
+        self.param.name = self.name
+        if param_type == "selection":
+            self.param._metadata.setdefault(
+                "selection_origins", frozenset({uuid.uuid4()})
+            )
 
     @utils.deprecated(
         version="5.0.0",
@@ -564,7 +570,7 @@ class SelectionExpression(_expr_core.OperatorMixin):
 
 def check_fields_and_encodings(parameter: Parameter, field_name: str) -> bool:
     param = parameter.param
-    if utils.is_undefined(param) or isinstance(param, core.VariableParameter):
+    if isinstance(param, core.VariableParameter):
         return False
     for prop in ["fields", "encodings"]:
         try:
@@ -1502,23 +1508,13 @@ def param(
     # Set the final name on both Parameter and underlying param object
     if name is not None:
         parameter.name = str(name)
-        if parameter.param is not Undefined:
-            param_obj = t.cast(
-                "VariableParameter | TopLevelSelectionParameter | SelectionParameter",
-                parameter.param,
-            )
-            param_obj.name = str(name)
+        parameter.param.name = str(name)
     else:
         # Compute hash-based name
         hash_name = parameter._get_param_hash_name()
         parameter.name = hash_name
         parameter._name_is_hashed = True
-        if parameter.param is not Undefined:
-            param_obj = t.cast(
-                "VariableParameter | TopLevelSelectionParameter | SelectionParameter",
-                parameter.param,
-            )
-            param_obj.name = hash_name
+        parameter.param.name = hash_name
 
     return parameter
 
@@ -2422,7 +2418,7 @@ class TopLevelMixin(mixins.ConfigMethodMixin):
         # that save() will succeed even for large datasets that would
         # normally trigger a MaxRowsError
         if override_data_transformer:
-            with data_transformers.disable_max_rows():  # ty: ignore
+            with data_transformers.disable_max_rows():
                 save(**kwds)
         else:
             save(**kwds)
@@ -3253,7 +3249,7 @@ class TopLevelMixin(mixins.ConfigMethodMixin):
             structure, ideally with the same length.
             If the lengths of parallel arrays do not match,
             the longest array will be used with ``null`` values added for missing entries.
-        as : List(string)
+        as_ : List(string)
             The output field names for extracted array values.
             **Default value:** The field name of the corresponding array field
 
@@ -3282,7 +3278,7 @@ class TopLevelMixin(mixins.ConfigMethodMixin):
         ----------
         fold : List(string)
             An array of data fields indicating the properties to fold.
-        as : [string, string]
+        as_ : [string, string]
             The output field names for the key and value properties produced by the fold
             transform. Default: ``["key", "value"]``
 
@@ -3457,7 +3453,7 @@ class TopLevelMixin(mixins.ConfigMethodMixin):
         ----------
         quantile : str
             The data field for which to perform quantile estimation.
-        as : [str, str]
+        as_ : [str, str]
             The output field names for the probability and quantile values.
         groupby : List(str)
             The data fields to group by. If not specified, a single group containing all data
@@ -3857,7 +3853,7 @@ class TopLevelMixin(mixins.ConfigMethodMixin):
             options = renderers.options.copy()
             options["embed_options"] = options.get("embed_options", {}).copy()
             options["embed_options"].update(kwargs)
-            with renderers.enable(**options):  # ty: ignore
+            with renderers.enable(**options):
                 display(self)
         else:
             display(self)
